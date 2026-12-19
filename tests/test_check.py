@@ -215,6 +215,24 @@ class Delivery(unittest.TestCase):
         self.saved.write_text('{"version":2,' + old[1:], encoding="utf8")
         self.run_check("--verify", self.saved, status=2)
 
+    def test_retest_follows_css_cycles_without_flooding_navigation(self):
+        self.put("index.html", HEAD + '<a href="about/">About</a>')
+        self.put("about/index.html", HEAD + '<link rel="stylesheet" href="../a.css">')
+        self.put("a.css", '@import "b.css"')
+        self.put("b.css", '@import "a.css";h1{background:url(bg.png)}')
+        self.put("bg.png", b"1")
+        self.run_check("--save", self.saved)
+        self.put("bg.png", b"2")
+        report = self.run_check("--verify", self.saved, status=1)
+        self.assertEqual(report["retest_pages"], ["about/index.html"])
+
+    def test_pages_metadata_is_not_a_blanket_hidden_file_exception(self):
+        self.put(".nojekyll", b"")
+        self.put("CNAME", "example.org")
+        self.run_check()
+        self.put(".nojekyll", "secret")
+        self.assertIn("private", self.issues())
+
     def test_metadata_and_unsupported_base(self):
         self.put("index.html", '<base href="/x/"><img src="a"><a href="#">')
         result = self.run_check(status=1)

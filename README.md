@@ -1,14 +1,16 @@
-# Site Delivery Check
+# Colophon
 
-**静态网站交付验收** · [English](#english)
+**Does the ZIP match the site you signed off on?**
 
-客户看过的是预览目录，最后收到的是一个压缩包。怎么确认里面那张图片、那份 PDF 和每一页文字都还是原来的版本？
+[中文](README.zh-CN.md) · [Skill](SKILL.md) · [Release checks](tests/test_release.py)
 
-这个工具把验收目录里的相对路径和文件摘要存成一份清单。交付前，直接读取 ZIP，列出新增、缺失和内容变化的文件。重新压缩、修改时间或调整打包顺序不影响结果。
+A client approves a preview. Someone replaces a photo under the same filename. The folder still looks right, the archive opens, and every link works.
 
-## 最短用法
+Colophon compares the contents of a static build with the final archive and tells you which pages to retest. It reads folders and ZIPs in place, without extracting files, running JavaScript or fetching URLs.
 
-Python 3.10 或更高版本。只用标准库。进入仓库根目录后运行，`dist` 指向实际发布目录。
+## Check a handoff
+
+Use Python 3.10+ from the repository root. No package installation is required.
 
 ```sh
 python scripts/check.py dist
@@ -16,49 +18,53 @@ python scripts/check.py dist --save approved.json
 python scripts/check.py delivery.zip --verify approved.json
 ```
 
-第一条单独使用即可检查文件。后两条适用于分两次验收。先冻结待验版本，将清单单独保管，在同一版上完成浏览器检查。最后拿交付包对照。已有清单不会被覆盖。
+The first command works on its own. For a handoff, freeze the build, save the manifest outside it and review that exact build. Keep the approved manifest separately. Colophon refuses to overwrite an existing manifest or save one for a failed check.
 
-| 遇到的情况 | 工具怎么处理 |
+A different compression level, timestamp or archive order is fine. A one-byte edit to an asset is a change. The manifest records relative paths, SHA-256 digests and the deployment prefix.
+
+## Read the report
+
+| Finding | What to do |
 | --- | --- |
-| 页内或跨页锚点失效，图片、样式、字体找不到 | 列出来源文件、错误类型和可用的 HTML 行号 |
-| ZIP 多套了一层文件夹 | 提示根目录缺少 `index.html` |
-| 同一路径只有大小写或 Unicode 形式不同 | 停止检查，避免换系统后覆盖文件 |
-| 混入隐藏文件、私有目录、源映射或疑似凭据 | 阻止通过，不回显匹配的文件内容 |
-| 只替换了同名、同大小的图片 | 通过 SHA-256 清单指出内容变化 |
-| 外部链接、表单接口、缺少页面描述 | 外链计数，未解析的表单路由和元数据问题列为警告 |
+| `entry` | Put `index.html` at the root. Check for a wrapper folder inside the ZIP. |
+| `missing`, `anchor`, `duplicate-id` | Follow the source path and HTML line number to the broken reference. |
+| `private`, `sensitive`, `unexpected` | Inspect the release boundary. Move private inputs and build artifacts out of the public directory. |
+| `added`, `removed`, `changed` | Reconcile the change with the approved manifest. Review any intentional edits before cutting a new release. |
+| `endpoint`, `data`, `metadata` | Test the form route, review public data or check page metadata manually. |
 
-### 子路径与自动检查
+**Retest only what the static graph can explain.** A replacement font can affect a nested stylesheet, its importer and several HTML pages. Colophon walks those dependencies backwards, stops at HTML consumers and deduplicates cycles. A navigation link alone does not pull an entire site into the retest list. Treat the list as a starting point for browser checks.
 
-部署在子目录时，两次检查使用同一个 `--base-path /docs/`。它会将 `/docs/` 视为构建根目录，同时检查引用是否走到了该前缀之外。
+### Subdirectory deployments and CI
 
 ```sh
-python scripts/check.py dist --base-path /docs/ --strict --json
+python scripts/check.py dist --base-path /docs/ --json --strict
 ```
 
-`--json` 输出文件数、字节数、外链引用数和问题列表。每项有 `path`、`line`、`level`、`code` 和 `message`。路径仍可能包含业务信息，报告和清单应保存在站点之外。
+Use the same `--base-path` when saving and verifying. With `/docs/`, a root-relative reference to `/docs/main.css` resolves to `main.css` in the build. A reference outside that prefix is flagged.
 
-| 退出码 | 含义 |
+JSON reports include `passed`, `files`, `bytes`, `errors`, `warnings`, `external_refs`, `retest_pages` and `issues`. Each finding includes its code, level, path, optional line and message. Keep reports private when filenames reveal project information.
+
+| Exit | Meaning |
 | --- | --- |
-| 0 | 静态规则通过，仍可能有警告 |
-| 1 | 存在错误，或在 `--strict` 下存在警告 |
-| 2 | 未能完成检查，例如参数错误、ZIP 损坏、清单格式错误或输出已存在 |
+| 0 | Passed. Warnings are advisory by default. |
+| 1 | Errors, or warnings under `--strict`. |
+| 2 | Incomplete check. Inspect arguments, input, archive integrity and manifest location. |
 
-### 检查范围
+## Reproduce the release experiment
 
-适用于以 `index.html` 为入口、文本为 UTF-8 的静态成品。只读目录或 ZIP，不解压、不联网、不执行网页代码。最多 20,000 个条目，纳入检查的文件总计最多 1 GiB，单个文本文件最多 16 MiB。常见图片、音视频、字体与 PDF 只校验文件存在性、大小和摘要。具体扩展名见 [检查脚本](scripts/check.py)。
+```sh
+python -B -m unittest discover -s tests -v
+```
 
-动态导入、脚本生成的链接、复杂 CSS 转义、SPA 路由、主机重写和服务端行为需要另测。元数据规则不能代替无障碍评估。私有内容识别有误报和漏报，交付前仍须核对公开范围与素材授权。清单只证明和所提供的基准一致，请保管好可信版本。
+[The integration test](tests/test_release.py) builds nine ZIPs from one source. All nine pass ZIP integrity checks. Reordering entries passes the manifest check. Eight independent mutations must fail for the intended reason, including a same-size image replacement, an unlinked missing file, a broken cross-page fragment and a private file.
 
-## 作为技能使用
+## Scope
 
-将仓库根目录按 `site-delivery-check` 命名，放入工具的技能目录。入口是 [SKILL.md](SKILL.md)，保留相邻的 `scripts` 目录。也可直接运行上述命令。
-
-运行 `python -B -m unittest discover -s tests -v` 复核[规则测试](tests/test_check.py)和[交付实验](tests/test_release.py)。后者用真实命令行检查同一网站的九份压缩包。九份都能通过 ZIP 自检。仅改变打包顺序的版本应通过交付检查，另外八份各引入一种变动，包括同大小换图、漏文件、锚点失效和私有文件混入。每份都会核对实际错误类型。
-
-## English
-
-Compare the exact files in a reviewed static build with the ZIP you plan to deliver. Run `python scripts/check.py dist --save approved.json` and later `python scripts/check.py delivery.zip --verify approved.json`. Checks run offline with Python 3.10+ and never extract the archive. Use `--json` for structured findings, `--strict` to fail on warnings, and `--base-path /docs/` for subdirectory hosting. Exit codes are 0 for pass, 1 for findings, and 2 for an incomplete check. Browser interactions, backend behavior and rights clearance require separate review.
+- Static sites with a root `index.html` and UTF-8 text. Common media and fonts are hashed as bytes. See [the file rules](scripts/check.py) for the exact extension list.
+- Up to 20,000 entries, 1 GiB of checked content and 16 MiB per text file. Symlinks, encrypted entries and conflicting portable paths are rejected. Use trusted local builds and restrict resources when processing unfamiliar archives.
+- Dynamic imports, client-side routing, complex CSS escapes, host rewrites, accessibility and backend behavior require separate review. Private-data patterns can miss sensitive material or flag harmless text. A matching manifest does not prove authorship.
+- To use as a skill, place the `colophon` folder in your skill directory with [SKILL.md](SKILL.md) and `scripts/` together.
 
 ---
 
-© XKX · [个人展馆](https://kexiangxiong.com/zh)
+© [XKX](https://kexiangxiong.com)

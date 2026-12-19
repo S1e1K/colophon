@@ -77,20 +77,22 @@ class Page(HTMLParser):
         if tag == "meta":
             self.meta[a.get("name", "").lower()] = a.get("content", "")
         if tag == "img" and "alt" not in a:
-            self.issue("alt", "图片缺少 alt，装饰图可用空值", True)
+            self.issue(
+                "alt", "Missing alt attribute. Use an empty value for decorative images.", True
+            )
         if tag == "base" and "href" in a:
-            self.issue("base", "使用了 base，需按部署地址另验相对链接")
+            self.issue("base", "Check base-relative links against the deployment URL")
             self.base = True
         if a.get("id"):
             if a["id"] in self.ids:
-                self.issue("duplicate-id", "页面内 id 重复")
+                self.issue("duplicate-id", "Duplicate page ID")
             self.ids.add(a["id"])
         if tag == "a" and a.get("name"):
             self.ids.add(a["name"])
         if tag == "a" and "href" in a and a["href"].strip() in ("", "#"):
-            self.issue("empty-link", "链接没有目标", True)
+            self.issue("empty-link", "Empty link target", True)
         if tag in ("img", "script", "iframe", "source") and "src" in a and not a["src"].strip():
-            self.issue("empty-src", "资源地址为空")
+            self.issue("empty-src", "Empty resource URL")
         for key in ("href", "src", "poster", "action", "formaction"):
             if a.get(key):
                 self.refs.append((a[key], self.getpos()[0], key))
@@ -118,7 +120,7 @@ class Page(HTMLParser):
             (self.h1, "h1"),
         ]:
             if not present:
-                self.report("metadata", "请核对 " + key, None, True)
+                self.report("metadata", "Check " + key, None, True)
 
 
 def linked(info):
@@ -129,7 +131,7 @@ def entries(path):
     """Yield names and lazy file openers. Never extract an archive or descend into links."""
     info = path.lstat()
     if linked(info):
-        raise ValueError("输入不能是链接或重解析点")
+        raise ValueError("Root cannot be a link or reparse point")
     if stat.S_ISDIR(info.st_mode):
         stack = [path]
         while stack:
@@ -138,7 +140,7 @@ def entries(path):
                 name = p.relative_to(path).as_posix()
                 info = p.lstat()
                 if linked(info) or not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
-                    raise ValueError("包含链接或特殊文件")
+                    raise ValueError("Link or special file found")
                 if stat.S_ISDIR(info.st_mode):
                     yield name, 0, None
                     if not p.name.startswith(".") and p.name.lower() not in BLOCK:
@@ -155,29 +157,29 @@ def entries(path):
                     or item.orig_filename != item.filename
                     or (item.is_dir() and item.file_size)
                 ):
-                    raise ValueError("ZIP 含加密条目、异常名称或特殊文件")
+                    raise ValueError("Encrypted entry, unsafe name or special file in ZIP")
                 yield (
                     item.filename.removesuffix("/"),
                     item.file_size,
                     (None if item.is_dir() else lambda i=item: archive.open(i)),
                 )
     else:
-        raise ValueError("请提供目录或 ZIP")
+        raise ValueError("Expected a build directory or ZIP")
 
 
 def unique_keys(pairs):
     values = dict(pairs)
     if len(values) != len(pairs):
-        raise ValueError("清单含有重复键")
+        raise ValueError("Duplicate manifest key")
     return values
 
 
 def validate_name(name):
     parts = name.split("/")
     if any(c in name for c in '\\:*?"<>|') or any(ord(c) < 32 for c in name):
-        raise ValueError("发现不安全或不可移植的路径")
+        raise ValueError("Unsafe or non-portable path")
     if any(not p or p.endswith((" ", ".")) or RESERVED.fullmatch(p.split(".")[0]) for p in parts):
-        raise ValueError("发现越界、空路径段或保留文件名")
+        raise ValueError("Path traversal, empty segment or reserved filename")
     return parts
 
 
@@ -196,7 +198,7 @@ def resolve(source, ref, prefix="/"):
             or host.endswith(".localhost")
             or host.startswith("127.")
         ):
-            raise ValueError("请移除本机地址、含凭据的链接或不支持的协议")
+            raise ValueError("Localhost, embedded credentials or unsupported protocol")
         return None
     path = unquote(url.path, errors="strict")
     fragment = unquote(url.fragment, errors="strict").split(":~:")[0]
@@ -208,14 +210,14 @@ def resolve(source, ref, prefix="/"):
         elif path.startswith(prefix):
             path = path[len(prefix) - 1 :]
         else:
-            raise ValueError("链接不在部署前缀下")
+            raise ValueError("Link outside the deployment prefix")
     if "\\" in path or "\0" in path:
-        raise ValueError("路径含无效字符")
+        raise ValueError("Invalid path characters")
     parts = [] if path.startswith("/") else source.split("/")[:-1]
     for part in path.split("/"):
         if part == "..":
             if not parts:
-                raise ValueError("路径越出站点根目录")
+                raise ValueError("Reference leaves the build root")
             parts.pop()
         elif part not in ("", "."):
             parts.append(part)
@@ -231,6 +233,7 @@ class Audit:
         self.issues = []
         self.total = 0
         self.external = 0
+        self.dependents = {}
 
     def issue(self, name, code, message, line=None, warning=False):
         self.issues.append(
@@ -249,20 +252,25 @@ class Audit:
         for i, (name, size, opener) in enumerate(entries(root), 1):
             parts = validate_name(name)
             if i > MAX_ENTRIES or len(parts) > 80 or len(name) > 1024 or name in seen:
-                raise ValueError("条目数量、路径长度或深度超限，或存在重复条目")
+                raise ValueError("Too many entries, path too long or deep, or duplicate entry")
             seen.add(name)
             for j in range(1, len(parts) + 1):
                 prefix = "/".join(parts[:j])
                 key = unicodedata.normalize("NFC", prefix).casefold()
                 node = (prefix, j < len(parts) or opener is None)
                 if nodes.setdefault(key, node) != node:
-                    raise ValueError("路径存在大小写、Unicode 或文件与目录冲突")
-            if any(p.startswith(".") or p.lower() in BLOCK for p in parts):
-                self.issue(name, "private", "移出隐藏文件、依赖或非公开目录")
+                    raise ValueError("Case, Unicode or file/directory collision")
+            marker = name == ".nojekyll" and opener is not None and size == 0
+            if not marker and any(p.startswith(".") or p.lower() in BLOCK for p in parts):
+                self.issue(
+                    name, "private", "Exclude hidden files, dependencies and private folders"
+                )
                 continue
             if opener is None:
                 continue
             ext = PurePosixPath(name).suffix.lower()[1:]
+            if marker or name == "CNAME":
+                ext = "txt"
             if ext not in TEXT | ASSETS or parts[-1].lower() in {
                 "brief.json",
                 "credentials.json",
@@ -271,21 +279,21 @@ class Audit:
                 "tsconfig.json",
                 "secrets.json",
             }:
-                self.issue(name, "unexpected", "非预期的发布文件，请核对交付范围")
+                self.issue(name, "unexpected", "Unexpected file. Check the release scope.")
                 continue
             if ext in {"json", "csv"}:
-                self.issue(name, "data", "人工确认数据可以公开", warning=True)
+                self.issue(name, "data", "Confirm this data is public", warning=True)
             self.total += size
             if self.total > MAX_BYTES or ext in TEXT and size > MAX_TEXT:
-                raise ValueError("超过 1 GiB 总量或单个文本 16 MiB 的检查上限")
-            if not size:
-                self.issue(name, "empty", "空文件")
+                raise ValueError("Build exceeds 1 GiB or a text file exceeds 16 MiB")
+            if not size and not marker:
+                self.issue(name, "empty", "Empty file")
             digest = hashlib.sha256()
             with opener() as stream:
                 if ext in TEXT:
                     raw = stream.read(MAX_TEXT + 1)
                     if len(raw) != size:
-                        raise ValueError("文本大小变化，请重试")
+                        raise ValueError("Text size changed. Retry from a stable build.")
                     digest.update(raw)
                     self.text(name, ext, raw)
                 else:
@@ -293,14 +301,16 @@ class Audit:
                     while chunk := stream.read(1024 * 256):
                         count += len(chunk)
                         if count > size:
-                            raise ValueError("文件大小变化，请重试")
+                            raise ValueError("File size changed. Retry from a stable build.")
                         digest.update(chunk)
                     if count != size:
-                        raise ValueError("文件大小变化，请重试")
+                        raise ValueError("File size changed. Retry from a stable build.")
             self.files[name] = digest.hexdigest()
         if "index.html" not in self.files:
             self.issue(
-                "index.html", "entry", "根目录缺少 index.html，请选发布目录或把入口放在 ZIP 顶层"
+                "index.html",
+                "entry",
+                "Missing index.html at the root. Select the build directory or repack the ZIP.",
             )
         for source, refs in self.refs.items():
             for ref, line, attr in refs:
@@ -310,10 +320,12 @@ class Audit:
         try:
             text = raw.decode("utf-8-sig")
         except UnicodeError:
-            self.issue(name, "encoding", "文本必须是 UTF-8")
+            self.issue(name, "encoding", "Expected UTF-8 text")
             return
         if PRIVATE.search(text):
-            self.issue(name, "sensitive", "疑似含个人路径或凭据，原文已省略")
+            self.issue(
+                name, "sensitive", "Possible local path or credential. Matched text omitted."
+            )
         if ext == "css":
             self.refs[name] = [(u, None, "CSS") for u in css_links(text)]
         if ext in HTML:
@@ -327,7 +339,12 @@ class Audit:
         try:
             target = resolve(source, ref, self.prefix)
         except (ValueError, UnicodeError):
-            self.issue(source, "url", "请核对协议、主机、凭据、部署前缀或越界路径", line)
+            self.issue(
+                source,
+                "url",
+                "Check the protocol, host, credentials, base path or traversal",
+                line,
+            )
             return
         if not target:
             if ref.strip().lower().startswith(("https:", "http:", "//")):
@@ -338,58 +355,82 @@ class Audit:
         dest, anchor = target
         if dest not in self.files and dest + "/index.html" in self.files:
             dest += "/index.html"
+        if dest != source and attr not in ("action", "formaction"):
+            self.dependents.setdefault(dest, set()).add(source)
         if dest not in self.files:
             if attr in {"action", "formaction"}:
-                self.issue(source, "endpoint", "需实测表单服务端路由", line, True)
+                self.issue(
+                    source,
+                    "endpoint",
+                    "Verify the form endpoint against a running backend",
+                    line,
+                    True,
+                )
             else:
                 label = (
-                    "[已隐藏]"
+                    "[redacted]"
                     if PRIVATE.search(dest) or any(ord(c) < 32 for c in dest)
                     else dest[:140]
                 )
-                self.issue(source, "missing", f"{attr} 缺少文件 {label}", line)
+                self.issue(source, "missing", f"{attr} missing resource {label}", line)
         elif anchor and dest in self.pages and anchor not in self.pages[dest].ids:
-            self.issue(source, "anchor", f"目标页面 {dest} 无对应锚点", line)
+            self.issue(source, "anchor", f"Page {dest} has no matching anchor", line)
+
+    def retest(self):
+        """Walk backwards through imports, stopping at the first HTML consumer."""
+        seeds = {i["path"] for i in self.issues if i["level"] == "error"}
+        seen = set(seeds)
+        pending = list(seeds)
+        while pending:
+            path = pending.pop()
+            for source in self.dependents.get(path, ()):
+                if source not in seen:
+                    seen.add(source)
+                    if source not in self.pages:
+                        pending.append(source)
+        return sorted(self.pages.keys() & seen)
 
     def compare(self, manifest):
         if not isinstance(manifest, dict) or manifest.get("version") != 1:
-            raise ValueError("验收清单版本不匹配")
+            raise ValueError("Invalid manifest version")
         if manifest.get("base_path") != self.prefix:
-            raise ValueError("请提供与验收时相同的 --base-path")
+            raise ValueError("Match the reviewed --base-path")
         previous = manifest.get("sha256")
         if not isinstance(previous, dict) or not previous:
-            raise ValueError("验收清单缺失")
+            raise ValueError("Missing manifest entries")
         for name, value in previous.items():
             validate_name(name)
             if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
-                raise ValueError("清单摘要格式无效")
+                raise ValueError("Invalid manifest digest")
         for name in sorted(self.files.keys() | previous.keys()):
             if name not in self.files:
-                self.issue(name, "removed", "本版缺少该文件")
+                self.issue(name, "removed", "Missing from this build")
             elif name not in previous:
-                self.issue(name, "added", "新增文件")
+                self.issue(name, "added", "New file")
             elif self.files[name] != previous[name]:
-                self.issue(name, "changed", "内容与验收版不同")
+                self.issue(name, "changed", "Content differs from the reviewed version")
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="离线检查静态网站目录或 ZIP")
+    parser = argparse.ArgumentParser(
+        description="Colophon · audit a static site directory or ZIP offline"
+    )
     parser.add_argument("site", type=Path)
-    parser.add_argument("--base-path", default="/", help="站点在主机上的部署前缀，如 /docs/")
+    parser.add_argument("--base-path", default="/", help="mount prefix such as /docs/")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--save", type=Path, help="新建外部 SHA-256 验收清单")
-    group.add_argument("--verify", type=Path, help="与已有清单逐文件比对")
-    parser.add_argument("--strict", action="store_true", help="警告也阻止通过")
-    parser.add_argument("--json", action="store_true", help="输出 JSON")
+    group.add_argument("--save", type=Path, help="write a new SHA-256 manifest outside the site")
+    group.add_argument("--verify", type=Path, help="compare file contents with a saved manifest")
+    parser.add_argument("--strict", action="store_true", help="treat warnings as errors")
+    parser.add_argument("--json", action="store_true", help="emit JSON")
     args = parser.parse_args(argv)
     audit = Audit(args.base_path)
     try:
         if not re.fullmatch(r"/(?:[\w~-][\w.~-]*/)*", args.base_path):
-            raise ValueError("部署前缀应以 / 开始和结束，不含父目录或网址")
+            raise ValueError("Use a slash-delimited prefix without URLs or parent segments")
         audit.scan(args.site)
         if args.verify:
             if args.verify.stat().st_size > 64 * 1024**2:
-                raise ValueError("清单过大")
+                raise ValueError("Manifest too large")
             audit.compare(
                 json.loads(args.verify.read_text("utf-8-sig"), object_pairs_hook=unique_keys)
             )
@@ -400,7 +441,7 @@ def main(argv=None):
         passed = not errors and not (args.strict and issues)
         if args.save and passed:
             if args.save.resolve().is_relative_to(args.site.resolve()):
-                raise ValueError("清单请保存在发布目录以外")
+                raise ValueError("Keep the manifest outside the build")
             with args.save.open("x", encoding="utf8", newline="\n") as stream:
                 json.dump(
                     {"version": 1, "base_path": args.base_path, "sha256": audit.files},
@@ -417,6 +458,7 @@ def main(argv=None):
             errors=errors,
             warnings=len(issues) - errors,
             external_refs=audit.external,
+            retest_pages=audit.retest(),
             issues=issues,
         )
     except (
@@ -429,7 +471,9 @@ def main(argv=None):
         zlib.error,
     ) as error:
         message = (
-            str(error) if type(error) is ValueError else "输入或清单不可读、归档损坏或输出已存在"
+            str(error)
+            if type(error) is ValueError
+            else "Unreadable input or manifest, invalid archive or file already exists"
         )
         print(
             json.dumps({"passed": False, "error": message}, ensure_ascii=False)
@@ -443,9 +487,11 @@ def main(argv=None):
         for item in issues:
             loc = item["path"] + (":" + str(item["line"]) if item["line"] else "")
             print(f"{item['level']} [{item['code']}] {loc}  {item['message']}")
-        result = "静态检查通过" if passed else "静态检查未通过"
+        if summary["retest_pages"]:
+            print("Retest · " + ", ".join(summary["retest_pages"]))
+        result = "Static checks passed" if passed else "Static checks failed"
         print(
-            f"{result} · {len(audit.files)} 个文件 · {errors} 个错误 · {len(issues) - errors} 个警告 · {audit.external} 处外链未联网验证"
+            f"{result} · {len(audit.files)} files · {errors} errors · {len(issues) - errors} warnings · {audit.external} external references not fetched"
         )
     return 0 if passed else 1
 
