@@ -234,6 +234,7 @@ class Audit:
         self.total = 0
         self.external = 0
         self.dependents = {}
+        self.relocations = []
 
     def issue(self, name, code, message, line=None, warning=False):
         self.issues.append(
@@ -402,6 +403,7 @@ class Audit:
             validate_name(name)
             if not isinstance(value, str) or not re.fullmatch("[0-9a-f]{64}", value):
                 raise ValueError("Invalid manifest digest")
+        self.relocations = relocation_candidates(previous, self.files)
         for name in sorted(self.files.keys() | previous.keys()):
             if name not in self.files:
                 self.issue(name, "removed", "Missing from this build")
@@ -409,6 +411,68 @@ class Audit:
                 self.issue(name, "added", "New file")
             elif self.files[name] != previous[name]:
                 self.issue(name, "changed", "Content differs from the reviewed version")
+
+
+def relocation_candidates(previous, current):
+    """Explain a unique same-content pair without excusing either path change."""
+
+    def by_digest(files, other):
+        result = {}
+        for name in files.keys() - other.keys():
+            result.setdefault(files[name], []).append(name)
+        return result
+
+    gone = by_digest(previous, current)
+    added = by_digest(current, previous)
+    pairs = [
+        {"from": paths[0], "to": added[key][0]}
+        for key, paths in gone.items()
+        if len(paths) == 1 and len(added.get(key, [])) == 1
+    ]
+    return sorted(pairs, key=lambda r: r["from"])
+
+
+def compact(summary, focus=None, offset=0):
+    """Project the full result after computing all errors, warnings and affected pages."""
+    data = dict(summary)
+    findings = data.pop("issues")
+    pages = data.pop("retest_pages")
+    moves = data.pop("relocations")
+    grouped = {}
+    for item in findings:
+        key = (item["level"], item["code"])
+        if key not in grouped:
+            grouped[key] = {
+                "level": key[0],
+                "code": key[1],
+                "count": 0,
+                "first_path": item["path"],
+                "first_line": item["line"],
+            }
+        grouped[key]["count"] += 1
+    data.update(
+        groups=[grouped[k] for k in sorted(grouped)],
+        issue_count=len(findings),
+        retest_count=len(pages),
+        relocation_count=len(moves),
+    )
+    if focus:
+        if focus == "retest":
+            source = pages
+        elif focus == "relocations":
+            source = moves
+        else:
+            source = [i for i in findings if i["code"] == focus]
+        chunk = source[offset : offset + 12]
+        until = offset + len(chunk)
+        data.update(
+            focus=focus,
+            offset=offset,
+            total=len(source),
+            next_offset=until if until < len(source) else None,
+            items=chunk,
+        )
+    return data
 
 
 def main(argv=None):
@@ -422,7 +486,21 @@ def main(argv=None):
     group.add_argument("--verify", type=Path, help="compare file contents with a saved manifest")
     parser.add_argument("--strict", action="store_true", help="treat warnings as errors")
     parser.add_argument("--json", action="store_true", help="emit JSON")
+    parser.add_argument(
+        "--brief", action="store_true", help="compact JSON counts and first locations"
+    )
+    parser.add_argument(
+        "--focus", help="page through one finding code, retest or relocations as JSON"
+    )
+    parser.add_argument(
+        "--offset", type=int, default=0, help="zero-based starting index for --focus"
+    )
     args = parser.parse_args(argv)
+    if args.offset < 0 or (args.offset and not args.focus):
+        parser.error("Use a nonnegative --offset together with --focus")
+    if args.focus is not None and not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", args.focus):
+        parser.error("Use a finding code, retest or relocations")
+    args.json = args.json or args.brief or bool(args.focus)
     audit = Audit(args.base_path)
     try:
         if not re.fullmatch(r"/(?:[\w~-][\w.~-]*/)*", args.base_path):
@@ -459,6 +537,7 @@ def main(argv=None):
             warnings=len(issues) - errors,
             external_refs=audit.external,
             retest_pages=audit.retest(),
+            relocations=audit.relocations,
             issues=issues,
         )
     except (
@@ -481,12 +560,20 @@ def main(argv=None):
             else message
         )
         return 2
-    if args.json:
+    if args.brief or args.focus:
+        print(
+            json.dumps(
+                compact(summary, args.focus, args.offset), ensure_ascii=False, separators=(",", ":")
+            )
+        )
+    elif args.json:
         print(json.dumps(summary, ensure_ascii=False))
     else:
         for item in issues:
             loc = item["path"] + (":" + str(item["line"]) if item["line"] else "")
             print(f"{item['level']} [{item['code']}] {loc}  {item['message']}")
+        for pair in audit.relocations:
+            print(f"Possible move · {pair['from']} → {pair['to']}")
         if summary["retest_pages"]:
             print("Retest · " + ", ".join(summary["retest_pages"]))
         result = "Static checks passed" if passed else "Static checks failed"

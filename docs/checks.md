@@ -1,0 +1,73 @@
+# Release checks
+
+## Check a handoff
+
+Use Python 3.10+ from the repository root. No package installation is required.
+
+```sh
+python skills/colophon/scripts/check.py dist
+python skills/colophon/scripts/check.py dist --save approved.json
+python skills/colophon/scripts/check.py delivery.zip --verify approved.json
+```
+
+The first command works on its own. For a handoff, freeze the build, save the manifest outside it and review that exact build. Keep the approved manifest separately. Colophon refuses to overwrite an existing manifest or save one for a failed check.
+
+A different compression level, timestamp or archive order is fine. A one-byte edit to an asset is a change. The manifest records relative paths, SHA-256 digests and the deployment prefix.
+
+## Let a reader start small
+
+Use `--brief` to see every code grouped by severity, its count and first source location. It includes the full verdict, totals, external reference count, number of retest pages and possible moves. Run on the same frozen build and use the same deployment, manifest and strictness flags each time.
+
+```sh
+python skills/colophon/scripts/check.py delivery.zip --verify approved.json --brief
+python skills/colophon/scripts/check.py delivery.zip --verify approved.json --focus missing
+python skills/colophon/scripts/check.py delivery.zip --verify approved.json --focus retest
+```
+
+A focused view returns up to 12 items. Continue with `--offset` set to `next_offset` until it is null. A focused view with zero matches can still report a failed build. Use `--json` on its own for complete details in one pass. Repeated calls scan the original input again. On large releases, keep one complete report privately and filter it locally instead.
+
+`--focus relocations` lists one-to-one matches between removed and newly added paths with identical bytes. Paths present in both versions cannot participate. Ambiguous pairings are omitted. A potential rename still counts as both a missing and an added path. Verify incoming links before accepting it.
+
+## Read the report
+
+| Finding | What to do |
+| --- | --- |
+| `entry` | Put `index.html` at the root. Check for a wrapper folder inside the ZIP. |
+| `missing`, `anchor`, `duplicate-id` | Follow the source path and HTML line number to the broken reference. |
+| `private`, `sensitive`, `unexpected` | Inspect the release boundary. Move private inputs and build artifacts out of the public directory. |
+| `added`, `removed`, `changed` | Reconcile the change with the approved manifest. Review any intentional edits before cutting a new release. |
+| `endpoint`, `data`, `metadata` | Test the form route, review public data or check page metadata manually. |
+
+**Retest only what the static graph can explain.** A replacement font can affect a nested stylesheet, its importer and several HTML pages. Colophon walks those dependencies backwards, stops at HTML consumers and deduplicates cycles. A navigation link alone does not pull an entire site into the retest list. Treat the list as a starting point for browser checks.
+
+### Subdirectory deployments and CI
+
+```sh
+python skills/colophon/scripts/check.py dist --base-path /docs/ --json --strict
+```
+
+Use the same `--base-path` when saving and verifying. With `/docs/`, a root-relative reference to `/docs/main.css` resolves to `main.css` in the build. A reference outside that prefix is flagged.
+
+JSON reports include `passed`, `files`, `bytes`, `errors`, `warnings`, `external_refs`, `retest_pages`, `relocations` and `issues`. Each finding includes its code, level, path, optional line and message. Keep reports private when filenames reveal project information.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Passed. Warnings are advisory by default. |
+| 1 | Errors, or warnings under `--strict`. |
+| 2 | Incomplete check. Inspect arguments, input, archive integrity and manifest location. |
+
+## Reproduce the release experiment
+
+```sh
+python -B -m unittest discover -s tests -v
+```
+
+[The integration test](../tests/test_release.py) builds nine ZIPs from one source. All nine pass ZIP integrity checks. Reordering entries passes the manifest check. Eight independent mutations must fail for the intended reason, including a same-size image replacement, an unlinked missing file, a broken cross-page fragment and a private file.
+
+## Scope
+
+- Static sites with a root `index.html` and UTF-8 text. Common media and fonts are hashed as bytes. See [the file rules](../skills/colophon/scripts/check.py) for the exact extension list.
+- Up to 20,000 entries, 1 GiB of checked content and 16 MiB per text file. Symlinks, encrypted entries and conflicting portable paths are rejected. Use trusted local builds and restrict resources when processing unfamiliar archives.
+- Dynamic imports, client-side routing, complex CSS escapes, host rewrites, accessibility and backend behavior require separate review. Private-data patterns can miss sensitive material or flag harmless text. A matching manifest does not prove authorship.
+
+[Back to Colophon](../README.md)

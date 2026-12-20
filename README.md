@@ -1,70 +1,32 @@
 # Colophon
 
-**Does the ZIP match the site you signed off on?**
+[中文](README.zh-CN.md) · [Checks and limits](docs/checks.md) · [Skill](skills/colophon/SKILL.md)
 
-[中文](README.zh-CN.md) · [Skill](SKILL.md) · [Release checks](tests/test_release.py)
+I want the last thing I look at before sending a site to be the thing I’m about to send.
 
-A client approves a preview. Someone replaces a photo under the same filename. The folder still looks right, the archive opens, and every link works.
+Colophon reads the final ZIP against the static build you reviewed. It can tell you when a picture has changed under the same name, which links no longer work, and which pages share the stylesheet you just touched.
 
-Colophon compares the contents of a static build with the final archive and tells you which pages to retest. It reads folders and ZIPs in place, without extracting files, running JavaScript or fetching URLs.
-
-## Check a handoff
-
-Use Python 3.10+ from the repository root. No package installation is required.
+## Install in this project
 
 ```sh
-python scripts/check.py dist
-python scripts/check.py dist --save approved.json
-python scripts/check.py delivery.zip --verify approved.json
+npx --yes skills@1.11.0 add S1e1K/colophon -p -a codex --copy -y
 ```
 
-The first command works on its own. For a handoff, freeze the build, save the manifest outside it and review that exact build. Keep the approved manifest separately. Colophon refuses to overwrite an existing manifest or save one for a failed check.
+Open the project in a new session. Give Colophon the public build folder or ZIP and, when available, the approved manifest. It starts with a short report and follows the affected pages. No account or network is needed for the checks. The checker uses Python 3.10+ and the standard library.
 
-A different compression level, timestamp or archive order is fine. A one-byte edit to an asset is a change. The manifest records relative paths, SHA-256 digests and the deployment prefix.
+Update with `npx --yes skills@1.11.0 update colophon -p -y`. For both of my tools, see the [XKX catalog](https://github.com/S1e1K/countersign#one-catalog).
 
-## Read the report
+## At the point of delivery
 
-| Finding | What to do |
-| --- | --- |
-| `entry` | Put `index.html` at the root. Check for a wrapper folder inside the ZIP. |
-| `missing`, `anchor`, `duplicate-id` | Follow the source path and HTML line number to the broken reference. |
-| `private`, `sensitive`, `unexpected` | Inspect the release boundary. Move private inputs and build artifacts out of the public directory. |
-| `added`, `removed`, `changed` | Reconcile the change with the approved manifest. Review any intentional edits before cutting a new release. |
-| `endpoint`, `data`, `metadata` | Test the form route, review public data or check page metadata manually. |
-
-**Retest only what the static graph can explain.** A replacement font can affect a nested stylesheet, its importer and several HTML pages. Colophon walks those dependencies backwards, stops at HTML consumers and deduplicates cycles. A navigation link alone does not pull an entire site into the retest list. Treat the list as a starting point for browser checks.
-
-### Subdirectory deployments and CI
+From the repository root, freeze the exact build under review. Keep its manifest outside the release.
 
 ```sh
-python scripts/check.py dist --base-path /docs/ --json --strict
+python skills/colophon/scripts/check.py dist --save approved.json
+python skills/colophon/scripts/check.py delivery.zip --verify approved.json --brief
 ```
 
-Use the same `--base-path` when saving and verifying. With `/docs/`, a root-relative reference to `/docs/main.css` resolves to `main.css` in the build. A reference outside that prefix is flagged.
+Repacking unchanged files is fine. A changed byte or a renamed path needs a second look. Use `--focus retest` with the same verification flags for the affected pages. A clean result covers the static files. Test live forms, scripts and deployment behavior on the running site.
 
-JSON reports include `passed`, `files`, `bytes`, `errors`, `warnings`, `external_refs`, `retest_pages` and `issues`. Each finding includes its code, level, path, optional line and message. Keep reports private when filenames reveal project information.
-
-| Exit | Meaning |
-| --- | --- |
-| 0 | Passed. Warnings are advisory by default. |
-| 1 | Errors, or warnings under `--strict`. |
-| 2 | Incomplete check. Inspect arguments, input, archive integrity and manifest location. |
-
-## Reproduce the release experiment
-
-```sh
-python -B -m unittest discover -s tests -v
-```
-
-[The integration test](tests/test_release.py) builds nine ZIPs from one source. All nine pass ZIP integrity checks. Reordering entries passes the manifest check. Eight independent mutations must fail for the intended reason, including a same-size image replacement, an unlinked missing file, a broken cross-page fragment and a private file.
-
-## Scope
-
-- Static sites with a root `index.html` and UTF-8 text. Common media and fonts are hashed as bytes. See [the file rules](scripts/check.py) for the exact extension list.
-- Up to 20,000 entries, 1 GiB of checked content and 16 MiB per text file. Symlinks, encrypted entries and conflicting portable paths are rejected. Use trusted local builds and restrict resources when processing unfamiliar archives.
-- Dynamic imports, client-side routing, complex CSS escapes, host rewrites, accessibility and backend behavior require separate review. Private-data patterns can miss sensitive material or flag harmless text. A matching manifest does not prove authorship.
-- To use as a skill, place the `colophon` folder in your skill directory with [SKILL.md](SKILL.md) and `scripts/` together.
-
----
+[Run the release checks](docs/checks.md#reproduce-the-release-experiment) · [Read the tests](tests/test_release.py)
 
 © [XKX](https://kexiangxiong.com)

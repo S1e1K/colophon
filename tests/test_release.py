@@ -8,7 +8,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-CLI = Path(__file__).resolve().parents[1] / "scripts" / "check.py"
+CLI = Path(__file__).resolve().parents[1] / "skills" / "colophon" / "scripts" / "check.py"
 HEAD = '<html lang="en"><title>Site</title><meta name="viewport" content="width=device-width"><meta name="description" content="Index"><h1>Site</h1>'
 FILES = {
     "index.html": (

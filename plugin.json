@@ -1,0 +1,9 @@
+{
+  "name": "colophon",
+  "version": "1.0.0",
+  "description": "Verify a static build and its final ZIP offline, then identify pages to retest.",
+  "author": {
+    "name": "XKX"
+  },
+  "homepage": "https://github.com/S1e1K/colophon"
+}
