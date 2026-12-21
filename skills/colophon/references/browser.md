@@ -11,7 +11,11 @@ For two **trusted** artifacts add `--against APPROVED` to the delivery check. Id
 
 ## Check a reversible filter
 
-Use `{"page":"…","cycle":{"attribute":"…","initial":…,"alternate":…}}` instead of a steps case. Each state contains a unique CSS selector under `control` and a map of visible counts under `content`. Use the same content selectors with different counts in each state. Include the groups that must disappear. Choose `aria-pressed`, `aria-selected` or `checked` for native radio or checkbox inputs.
+Use `{"page":"…","cycle":{"attribute":"…","initial":…,"alternate":…}}` instead of a steps case. Each state contains a unique CSS selector under `control` and a map of visible counts under `content`. Use the same content selectors with different counts or ordered text in each state. Include the groups that must disappear. Choose `aria-pressed`, `aria-selected` or `checked` for native radio or checkbox inputs.
+
+For exact row checks, add `rows` to both states. Map a nonempty subset of the content selectors to expected text arrays, with the same selector keys in both states. Each array must have the declared count and at most 100 entries. Each string must be nonblank and at most 300 characters. Select individual labels inside a list. The checker compares trimmed HTML `innerText` in DOM order, preserving duplicates, case and internal whitespace. Use stable, distinguishing labels from an approved source. CSS visual order, identical labels and non-text identity require separate checks.
+
+The same observation evaluates controls, visible counts and optional rows. On timeout, `observation.content` reports count agreement and `observation.rows` reports ordered text agreement where available. The report omits expected and actual row text. Keep the plan private.
 
 At entry, after switching and after switching back, the active control must be true, its counterpart false and the counts correct at the same time. Report `initial`, `alternate` and `restored` separately at each width. A missing phase was never reached. A failed phase may include a follow-up `observation` of whether controls and content matched just after timeout. A late change cannot turn a timeout into a pass.
 

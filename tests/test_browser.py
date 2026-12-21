@@ -71,6 +71,19 @@ class BrowserInputs(unittest.TestCase):
         del row["cycle"]["attribute"]
         self.assertRaises(ValueError, parse, row)
 
+    def test_equal_counts_require_ordered_distinct_rows(self):
+        row = round_trip()
+        start, other = row["cycle"]["initial"], row["cycle"]["alternate"]
+        other["content"] = {"article": 2}
+        start["rows"] = {"article": ["A", "B"]}
+        for spec in (None, {}, {"wrong": ["C", "D"]}, {"article": ["X"]},
+                     {"article": ["A", "B"]}, {"article": ["", "C"]}):
+            other["rows"] = spec
+            self.assertRaises(ValueError, browser.expand_cycle, row)
+        other["rows"] = {"article": ["B", "A"]}
+        steps = browser.expand_cycle(row)["steps"]
+        self.assertEqual(steps[-1]["rows"], start["rows"])
+
     def test_build_cannot_specify_its_own_actions(self):
         audit, _ = browser.snapshot(self.build, "/")
         path = self.build / "foreign.json"
@@ -216,6 +229,39 @@ class BrowserInputs(unittest.TestCase):
 if os.environ.get("COLOPHON_TEST_CHROME") == "1":
 
     class Chromium(unittest.TestCase):
+        def test_same_count_wrong_order_at_return(self):
+            with tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                build = root / "site"
+                build.mkdir()
+                plan = root / "plan.json"
+                row = round_trip()
+                row["cycle"]["initial"]["rows"] = {"article": ["A-private", "B-private"]}
+                row["cycle"]["alternate"].update(content={"article": 2},
+                                                rows={"article": ["C-private", "D-private"]})
+                page = DOC + (
+                    '<input type="radio" id="all" name="g" checked>'
+                    '<input type="radio" id="one" name="g">'
+                    '<article id="x">A-private</article><article hidden>hidden</article>'
+                    '<article id="y">B-private</article>'
+                    '<script>one.onclick=()=>{x.innerText="C-private";y.innerText="D-private"};'
+                    'document.querySelector("#all").onclick=()=>{x.innerText="B-private";'
+                    'y.innerText="A-private"}</script>'
+                )
+                (build / "index.html").write_text(page, encoding="utf8")
+                plan.write_text(json.dumps([row]), encoding="utf8")
+                log = io.StringIO()
+                with redirect_stdout(log):
+                    code = browser.main([str(build), "--trusted-scripts", "--plan", str(plan)])
+                self.assertEqual(code, 1, log.getvalue())
+                self.assertNotIn("-private", log.getvalue())
+                checks = json.loads(log.getvalue())["checks"]
+                self.assertEqual({r["width"] for r in checks}, {390, 1366})
+                for r in checks:
+                    self.assertEqual(r["cycle"], dict(initial=True, alternate=True, restored=False))
+                    self.assertEqual(r["findings"][0]["observation"],
+                                     dict(controls=True, content=True, rows=False))
+
         def test_transparent_ancestor_hides_both_controls_and_content(self):
             from playwright.sync_api import sync_playwright
             with sync_playwright() as pw:

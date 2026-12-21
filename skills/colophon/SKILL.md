@@ -17,7 +17,7 @@ Run `python -B <skill>/scripts/check.py SITE --brief`. Add `--base-path /prefix/
 
 For requested UI checks on trusted copies, use [browser checks](references/browser.md) with local Python Playwright and Chrome. Run identical actions on both versions and all requested viewports. Test keyboard, state changes and recovery. Verify controls and affected content together, including the return to the initial state. Use a real local server if required. Never enable unknown scripts.
 
-For reversible filters prefer a [cycle](references/browser.md#check-a-reversible-filter). Report initial, alternate and restored control and content checks at every width. Identify any untested phase.
+For reversible filters prefer a [cycle](references/browser.md#check-a-reversible-filter). When list identity or order matters, supply expected visible text under `rows` for both states, including equal-count switches. Use independently approved labels. Report initial, alternate and restored control, count and row checks at every width. Identify any untested phase.
 
 Distinguish file drift from a reproduced defect. For each issue give location, user impact, a repeatable check and the expected result at each relevant size.
 

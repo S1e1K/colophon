@@ -201,14 +201,26 @@ def expand_cycle(case):
     require(attr in ("aria-pressed", "aria-selected", "checked"), "Unknown selection state.")
     start, other = spec["initial"], spec["alternate"]
     for stage in (start, other):
-        require(type(stage) is dict and set(stage) == {"control", "content"}
+        require(type(stage) is dict and set(stage) in ({"control", "content"},
+                                                       {"control", "content", "rows"})
                 and type(stage["control"]) is str and stage["control"].strip()
                 and len(stage["control"]) <= 300 and type(stage["content"]) is dict,
                 "Use a unique control selector and a visible count map.")
+    if "rows" in start or "rows" in other:
+        for stage in (start, other):
+            rows = stage.get("rows")
+            require(type(rows) is dict and 1 <= len(rows) <= 12
+                    and rows.keys() <= stage["content"].keys()
+                    and all(type(values) is list and len(values) == stage["content"][selector]
+                            and len(values) <= 100 and all(
+                                type(text) is str and text.strip() and len(text) <= 300
+                                for text in values) for selector, values in rows.items()),
+                    "Provide ordered visible text matching each selected count in both states.")
+        require(start["rows"].keys() == other["rows"].keys(), "Use the same row selectors.")
     require(start["control"].strip() != other["control"].strip()
             and start["content"].keys() == other["content"].keys()
-            and start["content"] != other["content"],
-            "Use distinct controls and different counts for the same content selectors.")
+            and (start["content"] != other["content"] or start.get("rows") != other.get("rows")),
+            "Use distinct controls and different counts or rows for the same selectors.")
     steps = []
     for name, state, off in (("initial", start, other), ("alternate", other, start),
                              ("restored", start, other)):
@@ -216,6 +228,8 @@ def expand_cycle(case):
             steps.append({"click": state["control"]})
         steps.append({"state": state["content"], "phase": name, "attribute": attr,
                       "on": state["control"], "off": off["control"]})
+        if "rows" in state:
+            steps[-1]["rows"] = state["rows"]
     return {"page":case["page"], "steps":steps, "cycle":True}
 
 
@@ -314,10 +328,20 @@ OBSERVE_CYCLE = r"""step => {
         const value = el.getAttribute(step.attribute);
         return value === 'true' ? true : value === 'false' ? false : null;
     };
-    return {controls: one(step.on) === true && one(step.off) === false,
-            content: matches(step.state)};
+    const result = {controls: one(step.on) === true && one(step.off) === false,
+                    content: matches(step.state)};
+    if (step.rows) {
+        const visible = """ + VISIBLE + r""";
+        result.rows = Object.entries(step.rows).every(([selector, expected]) => {
+            const nodes = Array.from(document.querySelectorAll(selector)).filter(visible);
+            return nodes.length === expected.length &&
+                nodes.every((el, i) => typeof el.innerText === 'string' &&
+                    el.innerText.trim() === expected[i].trim());
+        });
+    }
+    return result;
 }"""
-CYCLE = "step => {const result = (" + OBSERVE_CYCLE + ")(step); return result.controls && result.content;}"
+CYCLE = "step => {const result = (" + OBSERVE_CYCLE + ")(step); return result.controls && result.content && result.rows !== false;}"
 
 
 def action(page, step, error):
@@ -457,6 +481,8 @@ def inspect(browser, case, width, height, bodies, args, error, deadline):
                         if type(sample) is dict and all(type(sample.get(k)) is bool
                                                         for k in ("controls", "content")):
                             details["observation"] = {k: sample[k] for k in ("controls", "content")}
+                            if "rows" in step and type(sample.get("rows")) is bool:
+                                details["observation"]["rows"] = sample["rows"]
                     except error:
                         pass  # Invalid selectors and lost pages have no usable observation.
                 note("step-failed", **details)

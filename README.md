@@ -2,9 +2,15 @@
 
 [中文](README.zh-CN.md) · [Checks and limits](docs/checks.md) · [Skill](skills/colophon/SKILL.md)
 
-**Static release auditing and regression analysis**
+**Static release auditing and ordered list regression**
 
-Verify a release against a SHA-256 manifest, trace changed assets to affected pages and test interactive states across viewports.
+Verify SHA-256 manifests, trace affected pages and compare visible rows in order across filter transitions and restoration.
+
+[Ordered rows and test plans](skills/colophon/references/browser.md#check-a-reversible-filter)
+
+## Two viewports · Correct counts, wrong order
+
+In a [browser regression test](tests/test_browser.py) at 390 and 1366 pixels, the filter and item count recovered but two rows returned in reverse order. Both viewports flagged the mismatch without including row text in the report.
 
 ## Release regression · 8/8 faulty archives blocked
 
