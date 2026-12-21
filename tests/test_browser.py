@@ -216,6 +216,23 @@ class BrowserInputs(unittest.TestCase):
 if os.environ.get("COLOPHON_TEST_CHROME") == "1":
 
     class Chromium(unittest.TestCase):
+        def test_transparent_ancestor_hides_both_controls_and_content(self):
+            from playwright.sync_api import sync_playwright
+            with sync_playwright() as pw:
+                driver = pw.chromium.launch(headless=True, channel="chrome")
+                try:
+                    page = driver.new_page()
+                    page.set_content('<div id="outer"><div><input id="a" type="checkbox" checked>'
+                                     '<input id="b" type="checkbox"><article>Text</article></div></div>')
+                    step = dict(attribute="checked", on="#a", off="#b", state={"article": 1})
+                    for opacity, ok in [(1, True), (0, False), (0.4, True)]:
+                        page.evaluate("n => document.getElementById('outer').style.opacity=n", opacity)
+                        self.assertEqual(page.evaluate(browser.OBSERVE_CYCLE, step),
+                                         dict(controls=ok, content=ok))
+                        self.assertTrue(page.evaluate(browser.STATE, {"article": int(ok)}))
+                finally:
+                    driver.close()
+
         def test_return_can_fail_in_either_controls_or_content(self):
             with tempfile.TemporaryDirectory() as d:
                 root = Path(d)

@@ -29,7 +29,7 @@ A plan is a JSON array. Each object has a `page` (the exact relative HTML filena
 | `click` | Selector of a local control. |
 | `go`, `equals` | Assert the current URL path or hash. Use `path` or `hash` and the expected value without the fragment delimiter. |
 
-Exercise the initial state, an alternate state and a return to the initial state. Repeat all three on every required viewport. A state check counts matching elements with nonempty geometry, visible CSS visibility and nonzero opacity. It does not establish whether an element is covered by another. Text clipped by a local hidden-overflow container is flagged for visual review. Intentional clipping, transforms and assistive-only text may need separate interpretation. Very large documents produce a scope notice after 10,000 text nodes.
+Exercise the initial state, an alternate state and a return to the initial state. Repeat all three on every required viewport. A state check counts matching elements with nonempty geometry, visible CSS visibility and nonzero opacity on both the element and its ancestor chain. It does not establish whether an element is covered by another. Text clipped by a local hidden-overflow container is flagged for visual review. Intentional clipping, transforms and assistive-only text may need separate interpretation. Very large documents produce a scope notice after 10,000 text nodes.
 
 ## Limits
 

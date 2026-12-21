@@ -108,16 +108,24 @@ def location(url, prefix, bodies):
 
 # Check a whole expectation in one document observation. One filter can update
 # its highlighted control while leaving an old list on screen.
-STATE = r"""checks => Object.entries(checks).every(([selector, expected]) => {
+VISIBLE = r"""el => {
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height || getComputedStyle(el).visibility !== 'visible') return false;
+    // Opacity composites a whole subtree even when the child's own opacity is 1.
+    for (let node = el; node; node = node.parentElement)
+        if (getComputedStyle(node).opacity === '0') return false;
+    return true;
+}"""
+STATE = r"""checks => {
+    const visible = """ + VISIBLE + r""";
+    return Object.entries(checks).every(([selector, expected]) => {
     let count = 0;
     for (const element of document.querySelectorAll(selector)) {
-        const style = getComputedStyle(element);
-        const rect = element.getBoundingClientRect();
-        if (style.visibility === 'visible' && style.opacity !== '0'
-            && rect.width > 0 && rect.height > 0) count++;
+        if (visible(element)) count++;
     }
     return count === expected;
-})"""
+    });
+}"""
 
 # Text can be clipped by a section even when document.scrollWidth fits.
 # Omit contents and user-supplied selectors from evidence. This is a geometric
@@ -299,9 +307,8 @@ OBSERVE_CYCLE = r"""step => {
     const one = name => {
         const nodes = document.querySelectorAll(name);
         if (nodes.length !== 1) return null;
-        const el = nodes[0], box = el.getBoundingClientRect(), style = getComputedStyle(el);
-        if (!box.width || !box.height || style.visibility !== 'visible' || style.opacity === '0')
-            return null;
+        const el = nodes[0], visible = """ + VISIBLE + r""";
+        if (!visible(el)) return null;
         if (step.attribute === 'checked')
             return el.matches('input[type=checkbox],input[type=radio]') ? el.checked : null;
         const value = el.getAttribute(step.attribute);

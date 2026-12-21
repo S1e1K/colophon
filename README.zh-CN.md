@@ -2,43 +2,38 @@
 
 [English](README.md) · [检查项目与边界](docs/checks.md) · [使用规则](skills/colophon/SKILL.md)
 
-网页做完了，压缩包也打好了。临发出去，我总想再拆开看一眼。
+**静态站点交付审计与回归定位**
 
-有人换过一张图，名字没改。有人少放了一份文件，碰巧也没有页面引用它。光沿着链接走一遍，这两件事都未必看得出来。
+以 SHA-256 清单核对交付包，沿资源依赖图反查受影响页面，在桌面与移动视口验证交互状态。
 
-我把这最后一遍检查做成了 Colophon。它拿交付包逐份对照验收时的文件。动过一张图、一份样式表，还能顺着引用找到该再看一眼的页面。
+## 交付回归 · 8/8 异常拦截
 
-## 装在当前项目
+[九份 ZIP 集成测试](tests/test_release.py)均通过压缩包完整性检查。Colophon 放行仅调整打包顺序的版本，并拦截其余八份异常交付，覆盖等大小图片替换、未被引用的文件缺失和跨页锚点失效等问题。
+
+## 项目安装
 
 ```sh
 npx --yes skills@1.11.0 add S1e1K/colophon -p -a codex --copy -y
 ```
 
-重新打开项目会话，直接把发布目录或 ZIP 交给 Colophon。若已有验收清单，也一同给它。它会先报问题种类、数量和位置，再展开需要复查的部分。检查只用 Python 3.10 及以上版本的标准库，可离线运行。
+在项目中开启新会话即可调用。Claude Code 用户将 `codex` 换为 `claude-code`。
 
-## 自己核对
+在项目中调用 `$colophon`，指定已验收目录、交付 ZIP 和部署路径。静态审计完全在本机运行，仅依赖 Python 3.10+ 标准库。
 
-在仓库根目录执行。验收期间固定好发布目录，把清单另存到目录外。
+## 验收流程
+
+在仓库根目录执行以下命令，将验收清单保存在站点外。
 
 ```sh
 python skills/colophon/scripts/check.py dist --save approved.json
 python skills/colophon/scripts/check.py delivery.zip --verify approved.json --brief
+python skills/colophon/scripts/check.py delivery.zip --against dist --verify approved.json --focus retest
 ```
 
-换个压缩顺序没有关系。文件改名或者改动一个字节，都会列出来。沿用相同的核对参数，换上 `--focus retest` 看受影响的页面。表单能否收到消息、脚本能否正常运行、上线后的跳转是否正确，仍要到实际网站验证。
+[静态检查](docs/checks.md)覆盖路径、链接、锚点与资源引用。针对可信构建，可选用 [Playwright 浏览器回归](skills/colophon/references/browser.md)对比初始、切换和恢复三个阶段，检查父级透明度、实际可见数量与选中状态。动态路由、后端行为及无障碍体验需单独验收。
 
-## 哪几页值得再打开
+## 双层验收
 
-交来的压缩包里少了一张图。恰好，这次连引用它的那行样式也删掉了。只看新包，我就说不清那张图原来挂在哪一页。
-
-```sh
-python skills/colophon/scripts/check.py delivery.zip --against dist --verify approved.json --focus why
-```
-
-把验收时留的目录或 ZIP 一同交给它。先核对旧件与清单，再沿各自版本的引用找回页面。用 `--focus retest` 查完整复测页，用 `--focus untraced` 查找不到页面的异常文件。没有清单时可以省去 `--verify`，此时只比较两份实物。
-
-## 再切回来看看
-
-筛选按钮亮对了，下面的列表却没跟着变。[往返检查](skills/colophon/references/browser.md#check-a-reversible-filter)把按钮和内容放在一起验。进入页面、切换、切回，定稿和交付包各走一遍，手机和桌面分开报。
+[lychee](https://github.com/lycheeverse/lychee) 与 [htmltest](https://github.com/wjdp/htmltest) 覆盖链接与静态页面检查，[webapp-testing](https://github.com/anthropics/skills/blob/main/skills/webapp-testing/SKILL.md) 提供浏览器测试流程。Colophon 将交付版本核验与可选的浏览器回归串联，同时检查控件状态和实际可见内容。
 
 © [XKX](https://kexiangxiong.com)
