@@ -1,6 +1,6 @@
 {
   "name": "colophon",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "description": "Verify a static build and its final ZIP offline, then identify pages to retest.",
   "author": {
     "name": "XKX"

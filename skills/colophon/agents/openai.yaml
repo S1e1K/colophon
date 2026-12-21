@@ -1,0 +1,4 @@
+interface:
+  display_name: "Colophon"
+  short_description: "Verify the final ZIP against a reviewed static site"
+  default_prompt: "Use $colophon to compare my static build and delivery archive and identify pages to retest."
